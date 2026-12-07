@@ -80,9 +80,9 @@ config:
 ```
 
 - Unknown fields, wrong types, and out-of-range values throw an activation error naming the YAML path.
-- `approvers: trigger-sender` requires a trigger message; `any-admitted` trusts the IM source allowlist; an explicit array is checked against `event.user.id`.
+- `approvers: trigger-sender` requires a trigger message; `any-admitted` trusts the IM source allowlist; an explicit array is checked against `event.user.id`, with surrounding whitespace trimmed.
 - `args.showInGroups: false` omits args from group cards even when `args.enabled`.
-- `fallback: next` only applies before a card is sent, **except** a confirmed card whose buttons were dropped: the card cannot approve, so the request is delegated to the remaining answerers. After a confirmed, usable card, failures resolve an outcome instead of calling `next()`.
+- `fallback: next` only applies before a card is sent, **except** a confirmed card whose buttons were dropped: the card cannot approve, so the request is delegated to the remaining answerers. A timeout while the card send is still in flight also delegates to the remaining answerers after the send settles. After a confirmed, usable card, failures resolve an outcome instead of calling `next()`.
 - `args.redact` recursively replaces values whose key matches `token|secret|password|passwd|api[-_]?key|authorization|cookie` with `[redacted]`; best-effort, documented as not covering secrets inside command strings.
 
 ## Data flow
@@ -98,7 +98,7 @@ config:
 9. Build card: `message` -> bold title paragraph (not `<title>`; QQ markdown has no title registration), tool name, reason, approver hint, args `pre` (`lang: json` or `text`), `button-group` with two `button type=action`. The whole card body is capped at 3000 UTF-8 bytes; title/tool/reason/labels/args are truncated to fit.
 10. Register pending before sending: token, chat, sessionId, approver, cardKey (filled after send), timer, abort listener.
 11. `ctx.im.send(chat, card, { session: record.sessionId, quote: quoteTrigger && trigger ? trigger.key : undefined, operationId: 'im-approval:' + token, signal: req.signal })`.
-12. `confirmed` and `report.dropped` contains no `button:*` / `interaction-dropped` -> wait. If buttons dropped: with `fallback: next`, delegate to the remaining answerers; otherwise return `unavailable` with a retry status. Other non-confirmed sends fall back only when no stored card message exists; a stored partial/uncertain card is post-send and resolves `unavailable`.
+12. `confirmed` and `report.dropped` contains no `button:*` / `interaction-dropped` -> wait. If buttons dropped: with `fallback: next`, delegate to the remaining answerers; otherwise return `unavailable` with a retry status. A timeout while `send` is in flight marks the entry for delegation; once `send` settles (confirmed or failed), call `next()` and, if a card exists, post “已转交 Web UI”. An abort while `send` is in flight is already cancelled by the approval signal; keep waiting for the send and, if a card appears late, post “审批已取消”. Other non-confirmed sends fall back only when no stored card message exists; a stored partial/uncertain card is post-send and resolves `unavailable`.
 13. `im/button`: parse id, find pending, verify chat, message key, session (when present), and user; resolve allow -> `allowed-once`, reject -> `rejected`; remove pending; send best-effort status message. Invalid/duplicate/stale clicks are ignored.
 14. Timeout -> `onTimeout`; abort -> `cancelled`; cleanup timer/listener, late clicks ignored, best-effort status message.
 15. Dispose -> clear all pending, resolve `unavailable`, clear timers/listeners.
@@ -113,6 +113,9 @@ config:
 | Send throws / `failed` / `uncertain` / `partial` without a stored card message | remove pending, `fallback` |
 | `uncertain` / `partial` with a stored card message | remove pending, `unavailable` (no second prompt) |
 | `confirmed` but buttons dropped | with `fallback: next` delegate after the card; otherwise `unavailable` and ask for a retry |
+| Timeout while the card send is in flight | wait for the send; delegate to the remaining answerers (Web UI); post “已转交 Web UI” if a card exists |
+| Abort while the card send is in flight | approval signal already cancels; late card gets “审批已取消” status |
+| Approver ids with whitespace | trimmed before matching `event.user.id` |
 | Already aborted before send | `cancelled` without sending |
 | Abort while waiting | cleanup, `cancelled`; late click ignored |
 | Timeout | `onTimeout`; cleanup; late click ignored |
@@ -134,7 +137,7 @@ Automated with `node --test`, fake ctx/im/agent:
 - ids: callId base deterministic, no callId random, button id parse, audit-id token (no randomness), per-request nonce fallback, collision retry, repeated callIds.
 - args: found/missing/no callId/deriveMessages throws/long/invalid JSON/redact/pretty/latest duplicate id.
 - card: bold title (no title element), tool/reason, args pre, two buttons, unavailable text, 3000-byte body cap.
-- bridge: non-IM next; IM C2C send; allow/reject; wrong user/chat/message/session; duplicate; abort; timeout; send failure; dropped button with and without fallback next; long-card send; repeated callId operation ids; group off/on; no trigger; explicit approvers; subagent parent mapping; maxPending; status message; dispose.
+- bridge: non-IM next; IM C2C send; allow/reject; wrong user/chat/message/session; duplicate; abort; timeout; slow-send timeout delegate; slow-send abort late status; send failure; dropped button with and without fallback next; long-card send; repeated callId operation ids; group off/on; no trigger; explicit approvers; subagent parent mapping; maxPending; status message; dispose.
 - index: disabled no listeners; valid registers prepend approval + button + effect; invalid config throws.
 
 `npm test` and `npm run check` must pass. No unhandled rejection / hanging timer.
@@ -161,6 +164,7 @@ If no sandbox bot: report live E2E as unverified; do not claim it passed.
 - Args shown when `callId` exists; degraded text otherwise; bounded/redacted.
 - Long arguments cannot exceed the 3000-byte card body cap.
 - The approval audit id is used for the token/operationId when captured; the callId+nonce fallback is only for a missed audit event.
+- A timeout while the card send is in flight delegates to the Web UI; an aborted slow send leaves a cancellation status on the late card; approver ids are trimmed.
 - Repeated/synthesized callIds get distinct tokens and operation ids; the newest tool-call args are shown.
 - Dropped buttons with `fallback: next` delegate; the default fails closed with a retry status.
 - Wrong-user/duplicate/abort/timeout/send-failure paths are safe.
@@ -185,3 +189,4 @@ If no sandbox bot: report live E2E as unverified; do not claim it passed.
 - The whole card body is capped at 3000 UTF-8 bytes. QQ sends markdown as one message and rejects over-length bodies; truncating only `args.maxChars` was not enough. The cap may truncate earlier than `args.maxChars`.
 - A failed/uncertain/partial send with no stored card message is pre-send and uses `fallback`; one with a stored card message is post-send and resolves `unavailable`. This avoids a second prompt for a card that exists.
 - The user asked to use the approval request's own id instead of random. The event does not expose it, so the bridge listens to `session/event` for `approval/asked`, hashes that service-generated `ApprovalRequestId` into the button token, and uses the full id as `operationId`. The callId+nonce path remains a defensive fallback when the audit event was missed.
+- User follow-up: a slow-send timeout now delegates to the Web UI; an abort is already cancelled by the approval signal, so a late card gets a cancellation status instead of a Web UI prompt. Approver ids are trimmed before matching.

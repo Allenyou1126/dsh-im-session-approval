@@ -248,6 +248,51 @@ test('abort while waiting resolves cancelled and late clicks are ignored', async
   bridge.dispose()
 })
 
+test('a timeout while the card send is in flight delegates to the Web UI', async () => {
+  const timers = makeTimers()
+  const deferred = Promise.withResolvers()
+  const { bridge, calls } = makeBridge({
+    timers,
+    im: makeIm({
+      sendImpl: ({ call }) => call === 1
+        ? deferred.promise
+        : { status: 'confirmed', message: { key: `qq:app|card-${call}` }, report: { dropped: [] } },
+    }),
+  })
+  let nextCalls = 0
+  const resultPromise = bridge.handleApproval(makeRequest(), async () => { nextCalls++; return 'next-sentinel' })
+  await tick()
+  assert.equal(calls.send.length, 1)
+  timers.fire()
+  deferred.resolve({ status: 'confirmed', message: { key: 'qq:app|card-1' }, report: { dropped: [] } })
+  assert.equal(await resultPromise, 'next-sentinel')
+  assert.equal(nextCalls, 1)
+  assert.equal(calls.send.length, 2)
+  assert.match(JSON.stringify(calls.send[1].content), /已转交 Web UI/)
+  bridge.dispose()
+})
+
+test('an abort during a slow send leaves a cancellation status on the late card', async () => {
+  const deferred = Promise.withResolvers()
+  const controller = new AbortController()
+  const { bridge, calls } = makeBridge({
+    im: makeIm({
+      sendImpl: ({ call }) => call === 1
+        ? deferred.promise
+        : { status: 'confirmed', message: { key: `qq:app|card-${call}` }, report: { dropped: [] } },
+    }),
+  })
+  const resultPromise = bridge.handleApproval(makeRequest({ signal: controller.signal }), async () => 'next-sentinel')
+  await tick()
+  controller.abort()
+  deferred.resolve({ status: 'confirmed', message: { key: 'qq:app|card-1' }, report: { dropped: [] } })
+  assert.equal(await resultPromise, 'cancelled')
+  await tick()
+  assert.equal(calls.send.length, 2)
+  assert.match(JSON.stringify(calls.send[1].content), /审批已取消/)
+  bridge.dispose()
+})
+
 test('timeout uses onTimeout and late clicks are ignored', async () => {
   const timers = makeTimers()
   const { bridge } = makeBridge({ config: { timeoutMs: 1000, onTimeout: 'cancelled' }, timers })

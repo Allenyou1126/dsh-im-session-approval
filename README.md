@@ -66,13 +66,14 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 
 - `trigger-sender`: only the sender of the message that started the turn may click. Without a trigger, the request is not sent to IM.
 - `any-admitted`: trust the IM source's users allowlist; any user admitted by `im/button` may click.
-- Array: only the listed platform user ids. Useful when a home chat has no trigger message.
+- Array: only the listed platform user ids (surrounding whitespace is trimmed). Useful when a home chat has no trigger message.
 
 ### Failure semantics
 
 - Pre-send failures (no chat, group not allowed, no safe approver, send throw/failure) use `fallback`.
 - A confirmed card is never followed by `next()`, except when its buttons were dropped and `fallback: next`: the card cannot approve, so the request is delegated to the remaining answerers.
 - A failed/uncertain/partial send with no stored card message is treated as pre-send and uses `fallback`; one that carries a stored card message is post-send and resolves `unavailable`. Timeout and abort resolve their configured outcome.
+- If the approval timeout fires while the card send is still in flight, the bridge waits for the send and delegates to the remaining answerers (Web UI) instead of publishing a dead card. An abort has already been cancelled by the approval signal, so a late card gets a cancellation status instead.
 - Non-IM sessions always use `next()`, preserving Web UI / ACP / SDK approval behavior.
 
 ## Flow

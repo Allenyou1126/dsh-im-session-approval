@@ -66,13 +66,14 @@
 
 - `trigger-sender`：只允许触发本轮 turn 的消息发送者点击；没有 trigger 时不发卡。
 - `any-admitted`：信任 IM source 的 users allowlist；任何被 `im/button` 放行的用户可点。
-- 字符串数组：只允许列出的平台用户 id；可以用于没有 trigger 的 home chat。
+- 字符串数组：只允许列出的平台用户 id（会自动 trim）；可以用于没有 trigger 的 home chat。
 
 ### 失败语义
 
 - 卡片发送前失败（无 chat、群聊未允许、无安全审批人、send 抛错/失败）→ 按 `fallback`。
 - 已确认发送的卡片之后不会调用 `next()`，唯一例外是按钮被降级且 `fallback: next`：卡片无法审批，因此把请求交给剩余 answerer（如 Web UI）。
 - failed/uncertain/partial 且没有已存储卡片消息时，按发送前失败处理并走 `fallback`；带有已存储卡片消息时按发送后失败处理，返回 `unavailable`。超时和 abort 返回各自配置的 outcome。
+- 审批 timeout 触发时如果卡片还在发送中，会等 send 结束后委托给剩余 answerer（Web UI），不再留下无状态的死卡。abort 已经被 approval signal 取消，无法再交 Web UI；晚到的卡片会补一条“审批已取消”状态。
 - 非 IM 会话始终 `next()`，不改变原有 Web UI / ACP / SDK 审批行为。
 
 ## 工作流程

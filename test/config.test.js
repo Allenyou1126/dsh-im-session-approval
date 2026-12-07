@@ -51,6 +51,10 @@ test('approvers accepts trigger-sender, any-admitted, or a non-empty user array'
   assert.throws(() => parseConfig({ approvers: [1] }), /approvers\[0\]/)
 })
 
+test('approver user ids are trimmed before use', () => {
+  assert.deepEqual(parseConfig({ approvers: [' u-1 ', 'u-2\t'] }).approvers, ['u-1', 'u-2'])
+})
+
 test('unknown top-level and nested fields fail with their path', () => {
   assert.throws(() => parseConfig({ nope: true }), /unknown field "nope"/)
   assert.throws(() => parseConfig({ args: { nope: true } }), /args: unknown field "nope"/)
