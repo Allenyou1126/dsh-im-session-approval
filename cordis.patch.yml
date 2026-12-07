@@ -1,0 +1,10 @@
+# Insert the IM approval bridge into the profile.
+#
+# The row activates when the profile mounts the `im` service. Its config is
+# optional; defaults route C2C approvals from the trigger sender only.
+- insert:
+    - id: im-session-approval
+      name: 'dsh-im-session-approval'
+      inject:
+        - im
+      config: {}

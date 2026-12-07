@@ -1,0 +1,47 @@
+{
+  "name": "dsh-im-session-approval",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Route approval requests from IM-hosted DSH sessions to IM cards with allow/reject buttons.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "README.zh.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24.22.3",
+    "dsh": "^0.2.3-alpha.4"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && find lib test -name '*.js' -exec node --check {} + && node --test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "dsh-bundle",
+    "im",
+    "approval",
+    "qq"
+  ],
+  "author": "Allenyou1126",
+  "license": "MIT"
+}
