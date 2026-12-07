@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "IM session approvals",
+    "description": "Route approval requests from IM-hosted DSH sessions to IM cards with allow/reject buttons and an optional tool-argument preview."
+  }
+}
