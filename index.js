@@ -1,20 +1,41 @@
 /**
- * Placeholder entry for the bundle scaffold.
+ * Host bundle entry for the IM approval bridge.
  *
- * Task 5 replaces the body with the approval bridge wiring. Keeping the
- * parse/early-return shape here lets the manifest and patch be committed
- * before the bridge exists.
+ * The `inject` export keeps the row dormant until the profile mounts the IM
+ * host. Mounting is the operator's opt-in; an empty config uses the defaults
+ * (C2C only, trigger sender approval, fail closed).
  */
+import { ApprovalBridge } from './lib/bridge.js'
 import { parseConfig } from './lib/config.js'
 
 export const name = 'im-session-approval'
 export const inject = ['im']
 
-export function apply(ctx, config) {
-  const parsed = parseConfig(config)
-  if (!parsed.enabled) {
+/**
+ * Validate the row config and install the bridge listeners.
+ * @param {object} ctx - Cordis context with `im`.
+ * @param {unknown} rawConfig - the profile patch row's config.
+ * @returns {void}
+ */
+export function apply(ctx, rawConfig) {
+  const config = parseConfig(rawConfig)
+  if (!config.enabled) {
     ctx.logger?.info('im-session-approval: disabled')
     return
   }
-  ctx.logger?.info('im-session-approval: configured; bridge wiring is added in Task 5')
+
+  const bridge = new ApprovalBridge({
+    im: ctx.im,
+    config,
+    logger: ctx.logger,
+  })
+
+  ctx.on('approval/request', (req, next) => bridge.handleApproval(req, next), { prepend: true })
+  ctx.on('im/button', (event) => {
+    void bridge.handleButton(event).catch((error) => {
+      ctx.logger?.warn?.('im-session-approval: button handler failed', error)
+    })
+  })
+  ctx.effect(() => () => bridge.dispose(), 'im-session-approval: pending approvals')
+  ctx.logger?.info('im-session-approval: active')
 }
