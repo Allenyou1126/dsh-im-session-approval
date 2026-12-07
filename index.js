@@ -36,6 +36,7 @@ export function apply(ctx, rawConfig) {
       ctx.logger?.warn?.('im-session-approval: button handler failed', error)
     })
   })
+  ctx.on('session/event', (session, event) => bridge.noteSessionEvent(session, event))
   ctx.effect(() => () => bridge.dispose(), 'im-session-approval: pending approvals')
   ctx.logger?.info('im-session-approval: active')
 }

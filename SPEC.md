@@ -52,7 +52,7 @@ LICENSE
 
 - `package.json`: `type: module`, `main: index.js`, `exports` for `.`, `./locale/*.json`, `./icon`, `./package.json`; `files` includes runtime + locale + icon + docs; `engines.node >=24.22.3`, `engines.dsh ^0.2.3-alpha.4`; `dsh.bundle.patch: ./cordis.patch.yml`; no runtime dependencies.
 - `cordis.patch.yml`: insert row `id: im-session-approval`, `name: 'dsh-im-session-approval'`, `inject: [im]`, `config: {}`.
-- `index.js`: exports `name`, `inject = ['im']`, `apply(ctx, config)`; parse config, disabled -> log + return, valid -> create bridge, register `approval/request` with `{ prepend: true }`, `im/button`, and `ctx.effect` cleanup.
+- `index.js`: exports `name`, `inject = ['im']`, `apply(ctx, config)`; parse config, disabled -> log + return, valid -> create bridge, register `approval/request` with `{ prepend: true }`, `im/button`, `session/event` (to capture `approval/asked`), and `ctx.effect` cleanup.
 - Card elements are plain `{ type, attrs, children }` Satori shapes; a local `el()` helper turns string children into `text` elements. No `cordis-plugin-im-core` import is required.
 
 ## Config (public schema)
@@ -93,7 +93,7 @@ config:
 4. Group chat and `allowGroups: false` -> fallback.
 5. Resolve approver; unsafe/absent -> fallback. `trigger-sender` without a trigger -> fallback.
 6. Aborted signal -> `cancelled`; `pending.size >= maxPending` -> fallback.
-7. Token: a 16-hex base (`sha256(sessionId + "\0" + callId)` when `callId` exists, else random) plus an 8-hex per-request nonce. The nonce prevents receipt/token reuse when DSH synthesizes duplicate call ids; collisions retry (max 3), else fallback. Button ids `apv_<token>_allow` / `apv_<token>_reject`.
+7. Token: capture the service-generated `ApprovalRequestId` from the `approval/asked` session event; use `sha256(auditId)`'s first 16 hex as the button token and the full audit id as the `operationId`. If the audit event was not captured, fall back to a 16-hex callId hash plus an 8-hex per-request nonce (max 3 retries). Button ids `apv_<token>_allow` / `apv_<token>_reject`.
 8. Args: if enabled and (not group or `showInGroups`), call `req.agent.session.deriveMessages()`, find the **newest** assistant content block `type === 'tool-call' && id === req.callId`, read `arguments`; pretty-print valid JSON, truncate to `maxChars`, optionally redact. Missing callId/not found/throw -> show `参数不可用` and continue.
 9. Build card: `message` -> bold title paragraph (not `<title>`; QQ markdown has no title registration), tool name, reason, approver hint, args `pre` (`lang: json` or `text`), `button-group` with two `button type=action`. The whole card body is capped at 3000 UTF-8 bytes; title/tool/reason/labels/args are truncated to fit.
 10. Register pending before sending: token, chat, sessionId, approver, cardKey (filled after send), timer, abort listener.
@@ -131,7 +131,7 @@ config:
 Automated with `node --test`, fake ctx/im/agent:
 
 - config defaults, unknown fields, ranges, approvers, labels, args.
-- ids: callId base deterministic, no callId random, button id parse, per-request nonce, collision retry, repeated callIds.
+- ids: callId base deterministic, no callId random, button id parse, audit-id token (no randomness), per-request nonce fallback, collision retry, repeated callIds.
 - args: found/missing/no callId/deriveMessages throws/long/invalid JSON/redact/pretty/latest duplicate id.
 - card: bold title (no title element), tool/reason, args pre, two buttons, unavailable text, 3000-byte body cap.
 - bridge: non-IM next; IM C2C send; allow/reject; wrong user/chat/message/session; duplicate; abort; timeout; send failure; dropped button with and without fallback next; long-card send; repeated callId operation ids; group off/on; no trigger; explicit approvers; subagent parent mapping; maxPending; status message; dispose.
@@ -160,6 +160,7 @@ If no sandbox bot: report live E2E as unverified; do not claim it passed.
 - IM C2C card + allow/reject works in tests.
 - Args shown when `callId` exists; degraded text otherwise; bounded/redacted.
 - Long arguments cannot exceed the 3000-byte card body cap.
+- The approval audit id is used for the token/operationId when captured; the callId+nonce fallback is only for a missed audit event.
 - Repeated/synthesized callIds get distinct tokens and operation ids; the newest tool-call args are shown.
 - Dropped buttons with `fallback: next` delegate; the default fails closed with a retry status.
 - Wrong-user/duplicate/abort/timeout/send-failure paths are safe.
@@ -183,3 +184,4 @@ If no sandbox bot: report live E2E as unverified; do not claim it passed.
 - The approval token is the callId hash plus an 8-hex per-request nonce. DSH can synthesize duplicate call ids (`call-0`), and `dsh-im` receipts are keyed by `operationId`; reusing only `sessionId+callId` could replay an old card or conflict.
 - The whole card body is capped at 3000 UTF-8 bytes. QQ sends markdown as one message and rejects over-length bodies; truncating only `args.maxChars` was not enough. The cap may truncate earlier than `args.maxChars`.
 - A failed/uncertain/partial send with no stored card message is pre-send and uses `fallback`; one with a stored card message is post-send and resolves `unavailable`. This avoids a second prompt for a card that exists.
+- The user asked to use the approval request's own id instead of random. The event does not expose it, so the bridge listens to `session/event` for `approval/asked`, hashes that service-generated `ApprovalRequestId` into the button token, and uses the full id as `operationId`. The callId+nonce path remains a defensive fallback when the audit event was missed.

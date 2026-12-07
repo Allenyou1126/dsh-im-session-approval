@@ -82,13 +82,13 @@
 3. `sessions.trigger(record.sessionId)` 取触发消息；没有 trigger 时用可写 home binding。
 4. 群聊且 `allowGroups: false` → 降级。
 5. 解析审批人；`trigger-sender` 但没有 trigger → 降级。
-6. 生成 token：16 位 base（`callId` 存在时用 `sha256(sessionId + NUL + callId)`，否则随机）再加 8 位 per-request nonce。nonce 避免 provider 复用 `call-0` 这类 id 时复用 receipt；冲突时重试，最多 3 次。
+6. 从 `approval/asked` session event 捕获 service 生成的 `ApprovalRequestId`；按钮 token 用它的 16 位 hash，`operationId` 用完整 id。若没捕获到该 event，才退回 callId hash + 8 位 nonce；冲突时重试，最多 3 次。
 7. 生成参数预览（如果配置允许）：`deriveMessages()` → 最新的匹配 `tool-call.arguments` → pretty JSON / 截断 / 脱敏。整张卡片正文限制在 3000 UTF-8 字节（标题/工具/原因/label/参数），因此长参数会按 QQ 单条 markdown 限制提前截断。
 8. 构建卡片并用 `ctx.im.send()` 发送，带 `session`、可选 `quote`、稳定 `operationId`。
 9. 点击到达 `im/button`：解析 token，校验 chat、`message.key`、`session`、`user`，然后 resolve。
 10. 超时/abort 清理 pending；`dispose` 把所有未决请求 resolve 为 `unavailable`。
 
-> `approval/request` 的事件本身不带 `ApprovalRequestId`；service 在内部生成它并只写入 `approval/asked`。可复用的稳定关联字段是 `callId`。
+> `approval/request` 的事件本身不带 `ApprovalRequestId`；插件监听 `session/event` 的 `approval/asked`，在 request 派发前捕获它。`callId` 仍是 fallback 身份和参数查找 key。
 
 ## QQ 官方 Bot 设置
 

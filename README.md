@@ -82,13 +82,13 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 3. `sessions.trigger(record.sessionId)` supplies the trigger message; otherwise the writable home binding is used.
 4. A group chat with `allowGroups: false` falls back.
 5. The approver is resolved; `trigger-sender` without a trigger falls back.
-6. The token is a 16-hex base (`sha256(sessionId + NUL + callId)` when `callId` exists, else random) plus an 8-hex per-request nonce. The nonce prevents receipt/token reuse when a provider synthesizes duplicate call ids; collisions retry, up to three attempts.
+6. The service-generated `ApprovalRequestId` is captured from the `approval/asked` session event; its 16-hex hash is the card token, and the full id is the `operationId`. If that event was not captured, a 16-hex callId hash plus an 8-hex nonce is used; collisions retry, up to three attempts.
 7. Arguments are rendered when enabled: `deriveMessages()` → newest matching `tool-call.arguments` → pretty JSON, truncation, redaction. The whole card body is capped at 3000 UTF-8 bytes (title/tool/reason/labels/args), so long arguments are truncated to fit QQ's one-message markdown limit.
 8. The card is sent with `session`, optional `quote`, and a stable `operationId`.
 9. `im/button` resolves the pending request after verifying chat, `message.key`, `session`, and `user`.
 10. Timeout/abort clean up pending state; `dispose` resolves everything `unavailable`.
 
-> The `approval/request` event does not carry the audit `ApprovalRequestId`; the service generates it and writes it only to `approval/asked`. The reusable stable identity is the optional `callId`.
+> The `approval/request` event itself does not carry the audit `ApprovalRequestId`; the plugin listens to `session/event` for `approval/asked` to capture it before the request is dispatched. `callId` remains the fallback identity and the key for argument lookup.
 
 ## QQ official bot setup
 

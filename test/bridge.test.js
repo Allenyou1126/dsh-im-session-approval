@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { ApprovalBridge } from '../lib/bridge.js'
 import { CARD_TEXT_BUDGET_BYTES } from '../lib/card.js'
 import { parseConfig } from '../lib/config.js'
@@ -456,6 +457,27 @@ test('repeated callIds receive different tokens and operationIds', async () => {
   assert.notEqual(calls.send[0].options.operationId, calls.send[2].options.operationId)
   assert.equal(await bridge.handleButton(makeButton({ token: secondToken, message: 'qq:app|card-3' })), true)
   assert.equal(await second, 'allowed-once')
+  bridge.dispose()
+})
+
+test('uses the approval audit id for the token and operation id when available', async () => {
+  const { bridge, calls } = makeBridge()
+  bridge.noteSessionEvent(
+    { id: 'sid-1' },
+    {
+      type: 'approval/asked',
+      seq: 1,
+      data: { id: 'audit-1', toolName: 'bash', callId: 'call-1', reason: 'sandbox escalation' },
+    },
+  )
+  const resultPromise = bridge.handleApproval(makeRequest(), async () => 'next-sentinel')
+  await tick()
+  assert.equal(calls.send[0].options.operationId, 'im-approval:audit-1')
+  const expected = createHash('sha256').update('audit-1').digest('hex').slice(0, 16)
+  const token = parseButtonId(buttonIds(calls.send[0].content)[0].id).token
+  assert.equal(token, expected)
+  assert.equal(await bridge.handleButton(makeButton({ token })), true)
+  assert.equal(await resultPromise, 'allowed-once')
   bridge.dispose()
 })
 

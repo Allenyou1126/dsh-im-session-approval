@@ -67,6 +67,19 @@ test('claimToken gives repeated callIds different tokens when the nonce source v
   assert.notEqual(first, second)
 })
 
+test('claimToken uses the approval audit id without randomness', () => {
+  const expected = createHash('sha256').update('audit-1').digest('hex').slice(0, 16)
+  const token = claimToken({
+    sessionId: 'sid-1',
+    callId: 'call-1',
+    auditId: 'audit-1',
+    isTaken: () => false,
+    random: () => { throw new Error('random must not run for an audit id') },
+  })
+  assert.equal(token, expected)
+  assert.equal(token.length, 16)
+})
+
 test('claimToken retries the nonce on collision', () => {
   const base = tokenFor('sid-1', 'call-1')
   const values = ['cccccccc', 'dddddddd']

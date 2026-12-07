@@ -47,14 +47,16 @@ test('a disabled row registers no listeners and logs disabled', () => {
   assert.ok(ctx.logs.info.some(args => String(args[0]).includes('disabled')))
 })
 
-test('a valid row registers prepended approval and button listeners plus cleanup', () => {
+test('a valid row registers prepended approval, button, and audit listeners plus cleanup', () => {
   const ctx = fakeContext()
   apply(ctx, {})
-  assert.equal(ctx.handlers.length, 2)
-  assert.equal(ctx.handlers[0].event, 'approval/request')
-  assert.deepEqual(ctx.handlers[0].options, { prepend: true })
-  assert.equal(ctx.handlers[1].event, 'im/button')
-  assert.equal(ctx.handlers[1].options, undefined)
+  assert.equal(ctx.handlers.length, 3)
+  const approval = ctx.handlers.find(entry => entry.event === 'approval/request')
+  const button = ctx.handlers.find(entry => entry.event === 'im/button')
+  const audit = ctx.handlers.find(entry => entry.event === 'session/event')
+  assert.deepEqual(approval.options, { prepend: true })
+  assert.equal(button.options, undefined)
+  assert.equal(audit.options, undefined)
   assert.equal(ctx.effects.length, 1)
   assert.equal(typeof ctx.effects[0].fn, 'function')
   assert.equal(typeof ctx.effects[0].fn(), 'function')
