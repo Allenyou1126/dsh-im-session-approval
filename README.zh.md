@@ -41,6 +41,8 @@
 
 5. 重启或重载 profile；日志出现 `im-session-approval: active` 即生效。
 
+> 插件配置必须放在 `config:` 下。像 `onTimeout` 这样写在 row 顶层的字段会被 loader 忽略；插件看到的是空配置并使用默认值。
+
 ## 配置
 
 | 字段 | 默认 | 含义 |
@@ -93,7 +95,7 @@
 
 ## QQ 官方 Bot 设置
 
-1. 给 QQ bot 的 options 设置 `markdown: true` 和 `keyboard: true`。缺一不可：`keyboard` 只在 markdown 模式生效。
+1. 在 **Bots 页**（侧栏 → Bots → 编辑 bot）开启 `markdown` 和 `keyboard`，或调用 `ctx.imConnector.update(id, { options: { markdown: true, keyboard: true, ... } })`。缺一不可：`keyboard` 只在 markdown 模式生效；保存后 bot 的 adapter 会重启。不要把这两个选项写在 `im-connector-qq` 插件行上：该插件没有配置，会忽略它。
 2. 在 QQ 开放平台为应用开通 markdown 权限和自定义键盘（按钮）权限。
 3. 卡片按钮 label 建议不超过 10 个字符（默认「允许一次」「拒绝」满足）。
 4. 键盘最多 5 行 × 5 列；按钮被禁用或超出时会被降级为文本。

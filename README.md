@@ -41,6 +41,8 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 
 5. Restart or recompose the profile; look for `im-session-approval: active`.
 
+> Keep the plugin's settings under `config:`. A row-level key such as `onTimeout` is ignored by the loader; the plugin then sees an empty config and uses its defaults.
+
 ## Configuration
 
 | Field | Default | Meaning |
@@ -93,7 +95,7 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 
 ## QQ official bot setup
 
-1. Set the QQ bot's options `markdown: true` and `keyboard: true`. Both are required: keyboards only work in markdown mode.
+1. Enable the QQ bot's `markdown` and `keyboard` options **on the Bots page** (sidebar → Bots → edit the bot), or through `ctx.imConnector.update(id, { options: { markdown: true, keyboard: true, ... } })`. Both are required: keyboards only work in markdown mode. Saving the bot restarts its adapter. Do not put these under the `im-connector-qq` plugin row: that plugin has no configuration and ignores it.
 2. Grant the QQ application both markdown and custom-keyboard (button) permissions.
 3. Keep button labels at or below 10 characters; the defaults fit.
 4. Keyboards are limited to 5 rows × 5 columns; disabled or overflowing buttons fall back to text.
