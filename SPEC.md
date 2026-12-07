@@ -82,7 +82,7 @@ config:
 - Unknown fields, wrong types, and out-of-range values throw an activation error naming the YAML path.
 - `approvers: trigger-sender` requires a trigger message; `any-admitted` trusts the IM source allowlist; an explicit array is checked against `event.user.id`.
 - `args.showInGroups: false` omits args from group cards even when `args.enabled`.
-- `fallback: next` only applies before a card is sent; after a confirmed card, failures resolve an outcome instead of calling `next()`.
+- `fallback: next` only applies before a card is sent, **except** a confirmed card whose buttons were dropped: the card cannot approve, so the request is delegated to the remaining answerers. After a confirmed, usable card, failures resolve an outcome instead of calling `next()`.
 - `args.redact` recursively replaces values whose key matches `token|secret|password|passwd|api[-_]?key|authorization|cookie` with `[redacted]`; best-effort, documented as not covering secrets inside command strings.
 
 ## Data flow
@@ -93,12 +93,12 @@ config:
 4. Group chat and `allowGroups: false` -> fallback.
 5. Resolve approver; unsafe/absent -> fallback. `trigger-sender` without a trigger -> fallback.
 6. Aborted signal -> `cancelled`; `pending.size >= maxPending` -> fallback.
-7. Token: `callId` -> `sha256(sessionId + "\0" + callId)` first 16 hex; else random 16 hex. On collision append a short nonce (max 3), else fallback. Button ids `apv_<token>_allow` / `apv_<token>_reject`.
-8. Args: if enabled and (not group or `showInGroups`), call `req.agent.session.deriveMessages()`, find assistant content block `type === 'tool-call' && id === req.callId`, read `arguments`; pretty-print valid JSON, truncate to `maxChars`, optionally redact. Missing callId/not found/throw -> show `参数不可用` and continue.
-9. Build card: `message` -> bold title paragraph (not `<title>`; QQ markdown has no title registration), tool name, reason, approver hint, args `pre` (`lang: json` or `text`), `button-group` with two `button type=action`.
+7. Token: a 16-hex base (`sha256(sessionId + "\0" + callId)` when `callId` exists, else random) plus an 8-hex per-request nonce. The nonce prevents receipt/token reuse when DSH synthesizes duplicate call ids; collisions retry (max 3), else fallback. Button ids `apv_<token>_allow` / `apv_<token>_reject`.
+8. Args: if enabled and (not group or `showInGroups`), call `req.agent.session.deriveMessages()`, find the **newest** assistant content block `type === 'tool-call' && id === req.callId`, read `arguments`; pretty-print valid JSON, truncate to `maxChars`, optionally redact. Missing callId/not found/throw -> show `参数不可用` and continue.
+9. Build card: `message` -> bold title paragraph (not `<title>`; QQ markdown has no title registration), tool name, reason, approver hint, args `pre` (`lang: json` or `text`), `button-group` with two `button type=action`. The whole card body is capped at 3000 UTF-8 bytes; title/tool/reason/labels/args are truncated to fit.
 10. Register pending before sending: token, chat, sessionId, approver, cardKey (filled after send), timer, abort listener.
 11. `ctx.im.send(chat, card, { session: record.sessionId, quote: quoteTrigger && trigger ? trigger.key : undefined, operationId: 'im-approval:' + token, signal: req.signal })`.
-12. `confirmed` and `report.dropped` contains no `button:*` / `interaction-dropped` -> wait. Otherwise remove pending and fallback.
+12. `confirmed` and `report.dropped` contains no `button:*` / `interaction-dropped` -> wait. If buttons dropped: with `fallback: next`, delegate to the remaining answerers; otherwise return `unavailable` with a retry status. Other non-confirmed sends fall back only when no stored card message exists; a stored partial/uncertain card is post-send and resolves `unavailable`.
 13. `im/button`: parse id, find pending, verify chat, message key, session (when present), and user; resolve allow -> `allowed-once`, reject -> `rejected`; remove pending; send best-effort status message. Invalid/duplicate/stale clicks are ignored.
 14. Timeout -> `onTimeout`; abort -> `cancelled`; cleanup timer/listener, late clicks ignored, best-effort status message.
 15. Dispose -> clear all pending, resolve `unavailable`, clear timers/listeners.
@@ -110,8 +110,9 @@ config:
 | No IM service / non-IM session / `sessions.of` undefined | `next()` |
 | No writable chat / group disallowed / no safe approver | `fallback` (default `unavailable`) |
 | `trigger-sender` without trigger | `fallback`; explicit approvers + home binding may send |
-| Send throws / `failed` / `uncertain` / `partial` | remove pending, `fallback` |
-| `confirmed` but buttons dropped | remove pending, `fallback` |
+| Send throws / `failed` / `uncertain` / `partial` without a stored card message | remove pending, `fallback` |
+| `uncertain` / `partial` with a stored card message | remove pending, `unavailable` (no second prompt) |
+| `confirmed` but buttons dropped | with `fallback: next` delegate after the card; otherwise `unavailable` and ask for a retry |
 | Already aborted before send | `cancelled` without sending |
 | Abort while waiting | cleanup, `cancelled`; late click ignored |
 | Timeout | `onTimeout`; cleanup; late click ignored |
@@ -119,7 +120,7 @@ config:
 | Duplicate/stale click | ignore |
 | Token collision | nonce retry; still colliding -> `fallback` |
 | No callId / args not found / `deriveMessages` throws | `参数不可用` text; approval continues |
-| Invalid/long args | raw or truncated text; no approval failure |
+| Invalid/long args | raw or truncated text; the whole card is capped at 3000 UTF-8 bytes; no approval failure |
 | pending over `maxPending` | new request `fallback` |
 | Plugin dispose | all pending resolve `unavailable` |
 | Restart | pending lost; old clicks useless; documented |
@@ -130,10 +131,10 @@ config:
 Automated with `node --test`, fake ctx/im/agent:
 
 - config defaults, unknown fields, ranges, approvers, labels, args.
-- ids: callId hash deterministic, no callId random, button id parse, collision retry.
-- args: found/missing/no callId/deriveMessages throws/long/invalid JSON/redact/pretty.
-- card: bold title (no title element), tool/reason, args pre, two buttons, unavailable text.
-- bridge: non-IM next; IM C2C send; allow/reject; wrong user/chat/message/session; duplicate; abort; timeout; send failure; dropped button; group off/on; no trigger; explicit approvers; subagent parent mapping; maxPending; status message; dispose.
+- ids: callId base deterministic, no callId random, button id parse, per-request nonce, collision retry, repeated callIds.
+- args: found/missing/no callId/deriveMessages throws/long/invalid JSON/redact/pretty/latest duplicate id.
+- card: bold title (no title element), tool/reason, args pre, two buttons, unavailable text, 3000-byte body cap.
+- bridge: non-IM next; IM C2C send; allow/reject; wrong user/chat/message/session; duplicate; abort; timeout; send failure; dropped button with and without fallback next; long-card send; repeated callId operation ids; group off/on; no trigger; explicit approvers; subagent parent mapping; maxPending; status message; dispose.
 - index: disabled no listeners; valid registers prepend approval + button + effect; invalid config throws.
 
 `npm test` and `npm run check` must pass. No unhandled rejection / hanging timer.
@@ -158,9 +159,12 @@ If no sandbox bot: report live E2E as unverified; do not claim it passed.
 - Non-IM behavior unchanged.
 - IM C2C card + allow/reject works in tests.
 - Args shown when `callId` exists; degraded text otherwise; bounded/redacted.
+- Long arguments cannot exceed the 3000-byte card body cap.
+- Repeated/synthesized callIds get distinct tokens and operation ids; the newest tool-call args are shown.
+- Dropped buttons with `fallback: next` delegate; the default fails closed with a retry status.
 - Wrong-user/duplicate/abort/timeout/send-failure paths are safe.
 - Subagent approvals map to the parent chat.
-- No secrets in logs or plain-text card body.
+- The plugin writes no argument bodies to logs; args are bounded and best-effort redacted, not a security boundary.
 - README, config docs, locale metadata, icon, `engines.dsh` complete.
 - Optional QQ live verification completed or explicitly reported unverified.
 
@@ -172,3 +176,10 @@ If no sandbox bot: report live E2E as unverified; do not claim it passed.
 - Default group behavior is off; default fallback is fail-closed; default redaction is on.
 - The plugin is a local bundle; no publish.
 - `dsh-im` is experimental; pin `engines.dsh` to `^0.2.3-alpha.4`.
+
+## Review rulings (post-review)
+
+- Confirmed card with dropped buttons follows `fallback`: `next` delegates; `unavailable` fails closed with a retry status. The old status text claimed the Web UI was available when it had never been prompted.
+- The approval token is the callId hash plus an 8-hex per-request nonce. DSH can synthesize duplicate call ids (`call-0`), and `dsh-im` receipts are keyed by `operationId`; reusing only `sessionId+callId` could replay an old card or conflict.
+- The whole card body is capped at 3000 UTF-8 bytes. QQ sends markdown as one message and rejects over-length bodies; truncating only `args.maxChars` was not enough. The cap may truncate earlier than `args.maxChars`.
+- A failed/uncertain/partial send with no stored card message is pre-send and uses `fallback`; one with a stored card message is post-send and resolves `unavailable`. This avoids a second prompt for a card that exists.

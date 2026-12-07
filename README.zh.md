@@ -58,7 +58,7 @@
 | `labels.allow` | `允许一次` | 允许按钮文案。QQ 超过 10 字会被截断。 |
 | `labels.reject` | `拒绝` | 拒绝按钮文案。 |
 | `args.enabled` | `true` | 是否展示工具参数。 |
-| `args.maxChars` | `4096` | 参数字符上限，256–16384。 |
+| `args.maxChars` | `4096` | 参数字符上限，256–16384。整张卡片另外限制在 3000 UTF-8 字节内，因此这是上限而不是保证值。 |
 | `args.redact` | `true` | 对 `token`/`secret`/`password`/`api_key`/`authorization`/`cookie` 等 key 做递归脱敏；best-effort。 |
 | `args.showInGroups` | `false` | 群聊卡片是否展示参数；默认不展示。 |
 
@@ -71,7 +71,8 @@
 ### 失败语义
 
 - 卡片发送前失败（无 chat、群聊未允许、无安全审批人、send 抛错/失败）→ 按 `fallback`。
-- 卡片已确认发送后失败（按钮被降级、uncertain、partial、超时、abort）→ 返回 outcome，不会调用 `next()`，避免二次弹窗。
+- 已确认发送的卡片之后不会调用 `next()`，唯一例外是按钮被降级且 `fallback: next`：卡片无法审批，因此把请求交给剩余 answerer（如 Web UI）。
+- failed/uncertain/partial 且没有已存储卡片消息时，按发送前失败处理并走 `fallback`；带有已存储卡片消息时按发送后失败处理，返回 `unavailable`。超时和 abort 返回各自配置的 outcome。
 - 非 IM 会话始终 `next()`，不改变原有 Web UI / ACP / SDK 审批行为。
 
 ## 工作流程
@@ -81,8 +82,8 @@
 3. `sessions.trigger(record.sessionId)` 取触发消息；没有 trigger 时用可写 home binding。
 4. 群聊且 `allowGroups: false` → 降级。
 5. 解析审批人；`trigger-sender` 但没有 trigger → 降级。
-6. 生成 token：`callId` 存在时用 `sha256(sessionId + NUL + callId)` 前 16 位；否则随机 16 位。冲突时追加 nonce，最多 3 次。
-7. 生成参数预览（如果配置允许）：`deriveMessages()` → `tool-call.arguments` → pretty JSON / 截断 / 脱敏。
+6. 生成 token：16 位 base（`callId` 存在时用 `sha256(sessionId + NUL + callId)`，否则随机）再加 8 位 per-request nonce。nonce 避免 provider 复用 `call-0` 这类 id 时复用 receipt；冲突时重试，最多 3 次。
+7. 生成参数预览（如果配置允许）：`deriveMessages()` → 最新的匹配 `tool-call.arguments` → pretty JSON / 截断 / 脱敏。整张卡片正文限制在 3000 UTF-8 字节（标题/工具/原因/label/参数），因此长参数会按 QQ 单条 markdown 限制提前截断。
 8. 构建卡片并用 `ctx.im.send()` 发送，带 `session`、可选 `quote`、稳定 `operationId`。
 9. 点击到达 `im/button`：解析 token，校验 chat、`message.key`、`session`、`user`，然后 resolve。
 10. 超时/abort 清理 pending；`dispose` 把所有未决请求 resolve 为 `unavailable`。
@@ -103,7 +104,7 @@
 - 默认只让触发消息的发送者审批；群聊默认关闭。
 - 群聊卡片对群内可见；开启 `allowGroups` 前请确认审批内容和参数可以出现在该群。
 - `args.redact` 只是 best-effort：命令行字符串里的秘密不会被 key 规则识别。C2C 默认展示参数；群聊默认不展示。
-- 日志只记录 tool、outcome、token/chat 等诊断信息，不记录参数正文。
+- 日志不会记录参数正文；诊断上下文是 best-effort。
 - 错误用户、错误 chat、错误 message、错误 session、重复点击、过期点击都会被忽略。
 
 ## 限制

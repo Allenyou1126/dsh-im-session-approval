@@ -58,7 +58,7 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 | `labels.allow` | `允许一次` | Allow button label. QQ truncates labels over 10 characters. |
 | `labels.reject` | `拒绝` | Reject button label. |
 | `args.enabled` | `true` | Show the tool-argument preview. |
-| `args.maxChars` | `4096` | Argument character bound, 256–16384. |
+| `args.maxChars` | `4096` | Argument character bound, 256–16384. The whole card is also capped at 3000 UTF-8 bytes, so this is an upper bound, not a guarantee. |
 | `args.redact` | `true` | Recursively replace values under `token`/`secret`/`password`/`api_key`/`authorization`/`cookie` keys. Best-effort. |
 | `args.showInGroups` | `false` | Whether group cards include arguments. |
 
@@ -71,7 +71,8 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 ### Failure semantics
 
 - Pre-send failures (no chat, group not allowed, no safe approver, send throw/failure) use `fallback`.
-- Post-send failures (dropped buttons, uncertain/partial, timeout, abort) resolve an outcome and never call `next()`, so the user is not prompted twice.
+- A confirmed card is never followed by `next()`, except when its buttons were dropped and `fallback: next`: the card cannot approve, so the request is delegated to the remaining answerers.
+- A failed/uncertain/partial send with no stored card message is treated as pre-send and uses `fallback`; one that carries a stored card message is post-send and resolves `unavailable`. Timeout and abort resolve their configured outcome.
 - Non-IM sessions always use `next()`, preserving Web UI / ACP / SDK approval behavior.
 
 ## Flow
@@ -81,8 +82,8 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 3. `sessions.trigger(record.sessionId)` supplies the trigger message; otherwise the writable home binding is used.
 4. A group chat with `allowGroups: false` falls back.
 5. The approver is resolved; `trigger-sender` without a trigger falls back.
-6. The token is `sha256(sessionId + NUL + callId)`'s first 16 hex when `callId` exists, else 16 random hex. Collisions add a nonce, up to three attempts.
-7. Arguments are rendered when enabled: `deriveMessages()` → `tool-call.arguments` → pretty JSON, truncation, redaction.
+6. The token is a 16-hex base (`sha256(sessionId + NUL + callId)` when `callId` exists, else random) plus an 8-hex per-request nonce. The nonce prevents receipt/token reuse when a provider synthesizes duplicate call ids; collisions retry, up to three attempts.
+7. Arguments are rendered when enabled: `deriveMessages()` → newest matching `tool-call.arguments` → pretty JSON, truncation, redaction. The whole card body is capped at 3000 UTF-8 bytes (title/tool/reason/labels/args), so long arguments are truncated to fit QQ's one-message markdown limit.
 8. The card is sent with `session`, optional `quote`, and a stable `operationId`.
 9. `im/button` resolves the pending request after verifying chat, `message.key`, `session`, and `user`.
 10. Timeout/abort clean up pending state; `dispose` resolves everything `unavailable`.
@@ -103,7 +104,7 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 - Default approval authority is the trigger sender; groups are off by default.
 - Group cards are visible to the group. Enable `allowGroups` only if the approval content and arguments may be seen there.
 - `args.redact` is best-effort; secrets embedded in a command string are not detected. C2C shows arguments by default; groups hide them by default.
-- Logs include tool, outcome, token, and chat identifiers, never argument bodies.
+- Logs never include argument bodies; diagnostic context is best-effort.
 - Wrong user, chat, message, session, duplicate clicks, and stale clicks are ignored.
 
 ## Limitations

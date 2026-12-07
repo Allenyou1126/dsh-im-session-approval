@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildCard, el } from '../lib/card.js'
+import { CARD_TEXT_BUDGET_BYTES, buildCard, el } from '../lib/card.js'
 
 const TOKEN = '0123456789abcdef'
 
@@ -110,4 +110,19 @@ test('buildCard omits empty reason and approver lines', () => {
   })
   assert.doesNotMatch(textOf(card), /原因：/)
   assert.doesNotMatch(textOf(card), /审批人：/)
+})
+
+test('buildCard caps the whole body to the QQ-safe byte budget and marks truncation', () => {
+  const card = buildCard({
+    title: '需要审批',
+    labels: { allow: '允许一次', reject: '拒绝' },
+    token: TOKEN,
+    toolName: 'bash',
+    reason: '需要提权执行',
+    args: { available: true, text: '参'.repeat(5000), lang: 'text' },
+  })
+  const body = textOf(card)
+  assert.ok(Buffer.byteLength(body, 'utf8') <= CARD_TEXT_BUDGET_BYTES)
+  assert.match(body, /truncated/)
+  assert.equal(findType(card, 'button-group').children.length, 2)
 })

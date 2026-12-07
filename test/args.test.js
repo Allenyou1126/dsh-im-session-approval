@@ -30,6 +30,14 @@ test('findToolCall finds the assistant tool-call block by callId', () => {
   assert.equal(findToolCall(session, ''), undefined)
 })
 
+test('findToolCall returns the newest matching block when a provider reuses an id', () => {
+  const session = fakeSession([
+    assistant(toolCall('call-0', 'bash', '{"v":1}')),
+    assistant(toolCall('call-0', 'bash', '{"v":2}')),
+  ])
+  assert.equal(findToolCall(session, 'call-0').arguments, '{"v":2}')
+})
+
 test('findToolCall tolerates missing content, non-assistant messages, and deriveMessages throws', () => {
   assert.equal(findToolCall(fakeSession([assistant(undefined)])), undefined)
   assert.equal(findToolCall(fakeSession([{ role: 'user', content: [] }]), 'x'), undefined)

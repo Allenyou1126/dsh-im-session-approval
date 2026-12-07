@@ -42,25 +42,44 @@ test('buttonId rejects a token that would break the wire id', () => {
   assert.throws(() => buttonId('short', 'reject'), /token/)
 })
 
-test('claimToken returns the base token when it is free', () => {
-  assert.equal(claimToken({
-    sessionId: 'sid-1',
-    callId: 'call-1',
-    isTaken: () => false,
-  }), tokenFor('sid-1', 'call-1'))
-})
-
-test('claimToken appends a random nonce on collision', () => {
+test('claimToken appends a per-request nonce even when the base token is free', () => {
   const base = tokenFor('sid-1', 'call-1')
   const token = claimToken({
     sessionId: 'sid-1',
     callId: 'call-1',
-    isTaken: (candidate) => candidate === base,
+    isTaken: () => false,
     random: (bytes) => 'c'.repeat(bytes * 2),
   })
-  assert.notEqual(token, base)
-  assert.equal(token.length, 16)
-  assert.match(token, /^[a-z0-9]{16}$/)
+  assert.equal(token, `${base}cccccccc`)
+  assert.equal(token.length, 24)
+  assert.match(token, /^[a-z0-9]{24}$/)
+})
+
+test('claimToken gives repeated callIds different tokens when the nonce source varies', () => {
+  const values = ['cccccccc', 'dddddddd']
+  let index = 0
+  const random = () => values[index++]
+  const base = tokenFor('sid-1', 'call-1')
+  const first = claimToken({ sessionId: 'sid-1', callId: 'call-1', isTaken: () => false, random })
+  const second = claimToken({ sessionId: 'sid-1', callId: 'call-1', isTaken: () => false, random })
+  assert.equal(first, `${base}cccccccc`)
+  assert.equal(second, `${base}dddddddd`)
+  assert.notEqual(first, second)
+})
+
+test('claimToken retries the nonce on collision', () => {
+  const base = tokenFor('sid-1', 'call-1')
+  const values = ['cccccccc', 'dddddddd']
+  let index = 0
+  const token = claimToken({
+    sessionId: 'sid-1',
+    callId: 'call-1',
+    isTaken: (candidate) => candidate === `${base}cccccccc`,
+    random: () => values[index++],
+  })
+  assert.equal(token, `${base}dddddddd`)
+  assert.equal(token.length, 24)
+  assert.match(token, /^[a-z0-9]{24}$/)
 })
 
 test('claimToken throws TokenCollisionError when every candidate is taken', () => {

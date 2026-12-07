@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ApprovalBridge } from '../lib/bridge.js'
+import { CARD_TEXT_BUDGET_BYTES } from '../lib/card.js'
 import { parseConfig } from '../lib/config.js'
-import { buttonId, tokenFor } from '../lib/ids.js'
+import { buttonId, parseButtonId, tokenFor } from '../lib/ids.js'
 
 const DIRECT_CHAT = {
   key: 'qq:app|user:u-1',
@@ -92,7 +93,12 @@ function makeIm({ record = RECORD, trigger = TRIGGER, chat = DIRECT_CHAT, sendIm
   return { im, calls }
 }
 
-function makeBridge({ config = {}, im = makeIm(), timers = makeTimers(), random, logger } = {}) {
+function sequenceRandom() {
+  let next = 0
+  return (bytes) => (next++).toString(16).padStart(bytes * 2, '0').slice(-bytes * 2)
+}
+
+function makeBridge({ config = {}, im = makeIm(), timers = makeTimers(), random = sequenceRandom(), logger } = {}) {
   const bridge = new ApprovalBridge({
     im: im.im,
     config: parseConfig(config),
@@ -123,7 +129,7 @@ function makeRequest({ sessionId = 'sid-1', callId = 'call-1', signal, messages 
 }
 
 function makeButton({
-  decision = 'allow', token = tokenFor('sid-1', 'call-1'), chat = DIRECT_CHAT.key,
+  decision = 'allow', token = `${tokenFor('sid-1', 'call-1')}00000000`, chat = DIRECT_CHAT.key,
   user = 'u-1', message = 'qq:app|card-1', session = 'im-sid-1',
 } = {}) {
   return {
@@ -173,7 +179,7 @@ test('an IM C2C approval sends a card and a valid allow click resolves allowed-o
   assert.equal(send.chat, DIRECT_CHAT.key)
   assert.equal(send.options.session, 'im-sid-1')
   assert.equal(send.options.quote, TRIGGER.key)
-  assert.equal(send.options.operationId, `im-approval:${tokenFor('sid-1', 'call-1')}`)
+  assert.equal(send.options.operationId, `im-approval:${tokenFor('sid-1', 'call-1')}00000000`)
   assert.equal(send.options.signal, controller.signal)
 
   const cardText = JSON.stringify(send.content)
@@ -181,8 +187,8 @@ test('an IM C2C approval sends a card and a valid allow click resolves allowed-o
   assert.match(cardText, /原因：sandbox escalation/)
   assert.match(cardText, /审批人：Allen/)
   assert.deepEqual(buttonIds(send.content).map(button => button.id), [
-    buttonId(tokenFor('sid-1', 'call-1'), 'allow'),
-    buttonId(tokenFor('sid-1', 'call-1'), 'reject'),
+    buttonId(`${tokenFor('sid-1', 'call-1')}00000000`, 'allow'),
+    buttonId(`${tokenFor('sid-1', 'call-1')}00000000`, 'reject'),
   ])
 
   const clicked = await bridge.handleButton(makeButton())
@@ -272,10 +278,9 @@ test('a send failure with fallback next delegates to the remaining answerers', a
   bridge.dispose()
 })
 
-test('confirmed but dropped buttons resolve unavailable instead of double-prompting with next', async () => {
+test('confirmed but dropped buttons fail closed by default and ask for a retry', async () => {
   let nextCalls = 0
   const { bridge, calls } = makeBridge({
-    config: { fallback: 'next' },
     im: makeIm({
       sendImpl: () => ({
         status: 'confirmed',
@@ -288,7 +293,27 @@ test('confirmed but dropped buttons resolve unavailable instead of double-prompt
   assert.equal(result, 'unavailable')
   assert.equal(nextCalls, 0)
   assert.equal(calls.send.length, 2) // card + "buttons unavailable" status
-  assert.match(JSON.stringify(calls.send[1].content), /按钮不可用/)
+  assert.match(JSON.stringify(calls.send[1].content), /请重新发起/)
+  bridge.dispose()
+})
+
+test('confirmed but dropped buttons with fallback next delegate to the remaining answerers', async () => {
+  let nextCalls = 0
+  const { bridge, calls } = makeBridge({
+    config: { fallback: 'next' },
+    im: makeIm({
+      sendImpl: () => ({
+        status: 'confirmed',
+        message: { key: 'qq:app|card-1' },
+        report: { dropped: [{ what: 'button:apv_0123456789abcdef_allow', reason: 'interaction-dropped' }] },
+      }),
+    }),
+  })
+  const result = await bridge.handleApproval(makeRequest(), async () => { nextCalls++; return 'next-sentinel' })
+  assert.equal(result, 'next-sentinel')
+  assert.equal(nextCalls, 1)
+  assert.equal(calls.send.length, 2)
+  assert.match(JSON.stringify(calls.send[1].content), /已转交 Web UI/)
   bridge.dispose()
 })
 
@@ -345,7 +370,7 @@ test('a subagent request resolves through the parent hosted record', async () =>
   assert.deepEqual(calls.of, ['sub-sid'])
   assert.deepEqual(calls.trigger, ['im-sid-1'])
   assert.equal(calls.send[0].chat, DIRECT_CHAT.key)
-  assert.equal(await bridge.handleButton(makeButton({ token: tokenFor('sub-sid', 'call-1') })), true)
+  assert.equal(await bridge.handleButton(makeButton({ token: `${tokenFor('sub-sid', 'call-1')}00000000` })), true)
   assert.equal(await resultPromise, 'allowed-once')
   bridge.dispose()
 })
@@ -388,12 +413,58 @@ test('tool arguments are included when callId is available', async () => {
   bridge.dispose()
 })
 
+test('a very long tool-argument card stays under the QQ-safe byte budget', async () => {
+  const messages = [{
+    role: 'assistant',
+    content: [{
+      type: 'tool-call',
+      id: 'call-1',
+      name: 'bash',
+      arguments: JSON.stringify({ command: '参'.repeat(5000) }),
+    }],
+  }]
+  const { bridge, calls } = makeBridge({
+    im: makeIm({
+      sendImpl: ({ content, call }) => {
+        if (call === 1 && Buffer.byteLength(textOf(content), 'utf8') > CARD_TEXT_BUDGET_BYTES) {
+          throw new Error('QQ length limit')
+        }
+        return { status: 'confirmed', message: { key: `qq:app|card-${call}` }, report: { dropped: [] } }
+      },
+    }),
+  })
+  const resultPromise = bridge.handleApproval(makeRequest({ messages }), async () => 'next-sentinel')
+  await tick()
+  assert.equal(calls.send.length, 1)
+  assert.equal(await bridge.handleButton(makeButton()), true)
+  assert.equal(await resultPromise, 'allowed-once')
+  bridge.dispose()
+})
+
+test('repeated callIds receive different tokens and operationIds', async () => {
+  const { bridge, calls } = makeBridge()
+  const first = bridge.handleApproval(makeRequest(), async () => 'next-sentinel')
+  await tick()
+  const firstToken = parseButtonId(buttonIds(calls.send[0].content)[0].id).token
+  assert.equal(await bridge.handleButton(makeButton({ token: firstToken })), true)
+  assert.equal(await first, 'allowed-once')
+
+  const second = bridge.handleApproval(makeRequest(), async () => 'next-sentinel')
+  await tick()
+  const secondToken = parseButtonId(buttonIds(calls.send[2].content)[0].id).token
+  assert.notEqual(secondToken, firstToken)
+  assert.notEqual(calls.send[0].options.operationId, calls.send[2].options.operationId)
+  assert.equal(await bridge.handleButton(makeButton({ token: secondToken, message: 'qq:app|card-3' })), true)
+  assert.equal(await second, 'allowed-once')
+  bridge.dispose()
+})
+
 test('missing callId degrades the card but still permits approval', async () => {
   const { bridge, calls } = makeBridge({ random: (bytes) => 'a'.repeat(bytes * 2) })
   const resultPromise = bridge.handleApproval(makeRequest({ callId: null }), async () => 'next-sentinel')
   await tick()
   assert.match(JSON.stringify(calls.send[0].content), /参数：不可用/)
-  assert.equal(await bridge.handleButton(makeButton({ token: 'aaaaaaaaaaaaaaaa' })), true)
+  assert.equal(await bridge.handleButton(makeButton({ token: 'a'.repeat(24) })), true)
   assert.equal(await resultPromise, 'allowed-once')
   bridge.dispose()
 })
