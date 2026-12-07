@@ -314,6 +314,17 @@ test('a send failure returns unavailable and leaves no pending work', async () =
   bridge.dispose()
 })
 
+test('logs the platform error when a send result is failed', async () => {
+  const warnings = []
+  const { bridge } = makeBridge({
+    logger: { warn: (...args) => warnings.push(args) },
+    im: makeIm({ sendImpl: () => ({ status: 'failed', error: 'platform down' }) }),
+  })
+  assert.equal(await bridge.handleApproval(makeRequest(), async () => 'next-sentinel'), 'unavailable')
+  assert.ok(warnings.some(args => JSON.stringify(args[1]).includes('platform down')))
+  bridge.dispose()
+})
+
 test('a send failure with fallback next delegates to the remaining answerers', async () => {
   const { bridge } = makeBridge({
     config: { fallback: 'next' },

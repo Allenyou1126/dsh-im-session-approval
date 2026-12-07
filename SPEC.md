@@ -137,7 +137,7 @@ Automated with `node --test`, fake ctx/im/agent:
 - ids: callId base deterministic, no callId random, button id parse, audit-id token (no randomness), per-request nonce fallback, collision retry, repeated callIds.
 - args: found/missing/no callId/deriveMessages throws/long/invalid JSON/redact/pretty/latest duplicate id.
 - card: bold title (no title element), tool/reason, args pre, two buttons, unavailable text, 3000-byte body cap.
-- bridge: non-IM next; IM C2C send; allow/reject; wrong user/chat/message/session; duplicate; abort; timeout; slow-send timeout delegate; slow-send abort late status; send failure; dropped button with and without fallback next; long-card send; repeated callId operation ids; group off/on; no trigger; explicit approvers; subagent parent mapping; maxPending; status message; dispose.
+- bridge: non-IM next; IM C2C send; allow/reject; wrong user/chat/message/session; duplicate; abort; timeout; slow-send timeout delegate; slow-send abort late status; send failure; failed-send platform error logging; dropped button with and without fallback next; long-card send; repeated callId operation ids; group off/on; no trigger; explicit approvers; subagent parent mapping; maxPending; status message; dispose.
 - index: disabled no listeners; valid registers prepend approval + button + effect; invalid config throws.
 
 `npm test` and `npm run check` must pass. No unhandled rejection / hanging timer.
@@ -170,6 +170,7 @@ If no sandbox bot: report live E2E as unverified; do not claim it passed.
 - Wrong-user/duplicate/abort/timeout/send-failure paths are safe.
 - Subagent approvals map to the parent chat.
 - The plugin writes no argument bodies to logs; args are bounded and best-effort redacted, not a security boundary.
+- A failed send result includes its platform error in the diagnostic warn context.
 - README, config docs, locale metadata, icon, `engines.dsh` complete.
 - Optional QQ live verification completed or explicitly reported unverified.
 
@@ -190,3 +191,4 @@ If no sandbox bot: report live E2E as unverified; do not claim it passed.
 - A failed/uncertain/partial send with no stored card message is pre-send and uses `fallback`; one with a stored card message is post-send and resolves `unavailable`. This avoids a second prompt for a card that exists.
 - The user asked to use the approval request's own id instead of random. The event does not expose it, so the bridge listens to `session/event` for `approval/asked`, hashes that service-generated `ApprovalRequestId` into the button token, and uses the full id as `operationId`. The callId+nonce path remains a defensive fallback when the audit event was missed.
 - User follow-up: a slow-send timeout now delegates to the Web UI; an abort is already cancelled by the approval signal, so a late card gets a cancellation status instead of a Web UI prompt. Approver ids are trimmed before matching.
+- Post-review minor: a failed send result now logs the platform `error` in the warn context; argument bodies remain absent from logs.
