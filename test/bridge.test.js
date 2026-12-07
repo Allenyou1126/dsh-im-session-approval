@@ -352,6 +352,7 @@ test('confirmed but dropped buttons fail closed by default and ask for a retry',
   assert.equal(calls.send.length, 2) // card + "buttons unavailable" status
   assert.match(JSON.stringify(calls.send[1].content), /请重新发起/)
   assert.match(JSON.stringify(calls.send[1].content), /markdown \+ keyboard/)
+  assert.match(JSON.stringify(calls.send[1].content), /ctx\.imConnector\.update/)
   bridge.dispose()
 })
 

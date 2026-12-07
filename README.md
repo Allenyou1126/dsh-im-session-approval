@@ -95,7 +95,14 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 
 ## QQ official bot setup
 
-1. Enable the QQ bot's `markdown` and `keyboard` options **on the Bots page** (sidebar → Bots → edit the bot), or through `ctx.imConnector.update(id, { options: { markdown: true, keyboard: true, ... } })`. Both are required: keyboards only work in markdown mode. Saving the bot restarts its adapter. Do not put these under the `im-connector-qq` plugin row: that plugin has no configuration and ignores it.
+1. Enable the QQ bot's `markdown` and `keyboard` options. The Bots page does not expose platform options (it edits name, access and the answering agent only), so use `ctx.imConnector.update(id, { options: { ...bot.options, markdown: true, keyboard: true } })` from a host plugin, or edit the bot's `options` in the `im_connector` storage record while DSH is stopped and restart. Both options are required: keyboards only work in markdown mode. Do not put them under the `im-connector-qq` plugin row: that plugin has no configuration and ignores it.
+
+   One-off storage update (back up the file; stop DSH first, restart after):
+
+   ```sh
+   f=$(grep -R -l '"markdown"' ~/.dsh/storages/im_connector | head -1)
+   jq '.options.markdown = true | .options.keyboard = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+   ```
 2. Grant the QQ application both markdown and custom-keyboard (button) permissions.
 3. Keep button labels at or below 10 characters; the defaults fit.
 4. Keyboards are limited to 5 rows × 5 columns; disabled or overflowing buttons fall back to text.

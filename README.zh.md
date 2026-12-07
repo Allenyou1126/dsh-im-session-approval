@@ -95,7 +95,14 @@
 
 ## QQ 官方 Bot 设置
 
-1. 在 **Bots 页**（侧栏 → Bots → 编辑 bot）开启 `markdown` 和 `keyboard`，或调用 `ctx.imConnector.update(id, { options: { markdown: true, keyboard: true, ... } })`。缺一不可：`keyboard` 只在 markdown 模式生效；保存后 bot 的 adapter 会重启。不要把这两个选项写在 `im-connector-qq` 插件行上：该插件没有配置，会忽略它。
+1. 开启 QQ bot 的 `markdown` 和 `keyboard`。Bots 页不暴露平台 options（只编辑名称、访问范围和回答 agent），因此用 host plugin 调 `ctx.imConnector.update(id, { options: { ...bot.options, markdown: true, keyboard: true } })`，或在 DSH 停止时直接改 `im_connector` 存储里的 bot `options` 再重启。缺一不可：`keyboard` 只在 markdown 模式生效。不要把这两个选项写在 `im-connector-qq` 插件行上：该插件没有配置，会忽略它。
+
+   一次性改存储（先备份；停 DSH，改完重启）：
+
+   ```sh
+   f=$(grep -R -l '"markdown"' ~/.dsh/storages/im_connector | head -1)
+   jq '.options.markdown = true | .options.keyboard = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+   ```
 2. 在 QQ 开放平台为应用开通 markdown 权限和自定义键盘（按钮）权限。
 3. 卡片按钮 label 建议不超过 10 个字符（默认「允许一次」「拒绝」满足）。
 4. 键盘最多 5 行 × 5 列；按钮被禁用或超出时会被降级为文本。
