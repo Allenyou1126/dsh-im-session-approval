@@ -1,6 +1,6 @@
 {
   "name": "dsh-im-session-approval",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Route approval requests from IM-hosted DSH sessions to IM cards with allow/reject buttons.",
   "type": "module",
