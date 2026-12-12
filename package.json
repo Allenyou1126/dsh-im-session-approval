@@ -23,7 +23,7 @@
   ],
   "engines": {
     "node": ">=24.22.3",
-    "dsh": "^0.2.3-alpha.4"
+    "dsh": "^0.2.3-alpha.4 || ^0.3.0-rc.1"
   },
   "scripts": {
     "test": "node --test",

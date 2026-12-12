@@ -16,13 +16,9 @@
 
 ## 要求
 
-- DeepSeek Harness `0.2.3-alpha.4`。
-- `@deepseek-ai/dsh-im` `0.2.3-alpha.4`。
-- 一个实现 Satori button 的适配器：
-  - QQ：`@deepseek-ai/cordis-plugin-im-adapter-qq` `4.0.1-alpha.3`（markdown + keyboard）；
-  - Lark：`@deepseek-ai/cordis-plugin-im-adapter-lark` `4.0.1-alpha.3`（交互卡片）。
-- QQ 应用已开通 markdown 和自定义键盘（按钮）权限。
-- 目标 profile 已挂载 IM host；本插件不安装或配置 IM host / QQ 凭据。
+- DeepSeek Harness `^0.2.3-alpha.4 || ^0.3.0-rc.1`，审批策略设为 `ask`。使用 `never` 时，DSH 会在请求到达本插件之前直接拒绝。
+- 与 DSH 同版本的 `@deepseek-ai/dsh-im` 和支持 Satori 按钮的适配器。DSH `0.3.0-rc.1` 对应的 `@deepseek-ai/dsh-im-bundle@0.3.0-rc.1` 已包含 IM host、两个连接器及 QQ 和 Lark 适配器（`~4.0.1`）。本插件不会安装或配置它们。
+- 使用 QQ 时，应用需已开通 markdown 和自定义键盘（按钮）权限。
 
 ## 安装
 
@@ -95,14 +91,7 @@
 
 ## QQ 官方 Bot 设置
 
-1. 开启 QQ bot 的 `markdown` 和 `keyboard`。Bots 页不暴露平台 options（只编辑名称、访问范围和回答 agent），因此用 host plugin 调 `ctx.imConnector.update(id, { options: { ...bot.options, markdown: true, keyboard: true } })`，或在 DSH 停止时直接改 `im_connector` 存储里的 bot `options` 再重启。缺一不可：`keyboard` 只在 markdown 模式生效。不要把这两个选项写在 `im-connector-qq` 插件行上：该插件没有配置，会忽略它。
-
-   一次性改存储（先备份；停 DSH，改完重启）：
-
-   ```sh
-   f=$(grep -R -l '"markdown"' ~/.dsh/storages/im_connector | head -1)
-   jq '.options.markdown = true | .options.keyboard = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-   ```
+1. 在 QQ bot 上开启 `markdown` 和 `keyboard`，不要写在 `im-connector-qq` 插件行上。Bots 页不提供这两个选项，可在 host 插件中针对目标 bot 调用 `await ctx.imConnector.update(bot.id, { options: { ...bot.options, markdown: true, keyboard: true } })`。两项缺一不可：`keyboard` 只在 markdown 模式生效。
 2. 在 QQ 开放平台为应用开通 markdown 权限和自定义键盘（按钮）权限。
 3. 卡片按钮 label 建议不超过 10 个字符（默认「允许一次」「拒绝」满足）。
 4. 键盘最多 5 行 × 5 列；按钮被禁用或超出时会被降级为文本。
@@ -122,7 +111,7 @@
 - 卡片不能原地更新（`dsh-im` 公共 API 没有 edit/delete；QQ 平台本身也没有消息编辑）。
 - pending 审批是进程内状态；DSH 重启后不会恢复，旧卡片点击无效。
 - `callId` 是可选的；缺失或历史中找不到时，卡片显示「参数不可用」，审批仍可完成。
-- `dsh-im` 位于 monorepo 的 `packages/experimental/im`，版本升级可能改 API；本包用 `engines.dsh` 固定 alpha.4。
+- `dsh-im` 仍属实验性功能。升级时请保持 IM bundle 与 DSH 版本一致。
 - 本仓库的自动化测试使用 fake IM，不覆盖真实 QQ/Lark 渲染、平台权限、被动回复窗口和配额；这些需要真机验证。
 
 ## 验证
@@ -134,7 +123,7 @@ npm run check
 
 真机验证（需要一次性测试 profile + QQ sandbox bot，不要直接改主 profile）：
 
-1. 安装 `@deepseek-ai/dsh-im-bundle@0.2.3-alpha.4` 和 `@deepseek-ai/dsh-im-connector-qq@0.2.3-alpha.4`。
+1. 安装与 DSH 版本一致的 IM bundle（例如 DSH `0.3.0-rc.1` 对应 `@deepseek-ai/dsh-im-bundle@0.3.0-rc.1`）和本插件。该 bundle 已挂载 QQ 连接器。
 2. 绑定 QQ bot，设置 `markdown: true`、`keyboard: true`。
 3. 触发一个需要审批的 sandbox 命令；确认 C2C 卡片含工具、原因、参数代码块、两个按钮。
 4. 点「允许一次」：工具继续，审计 `approval/asked` + `approval/decided` 的 outcome 为 `allowed-once`。

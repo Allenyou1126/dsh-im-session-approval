@@ -16,13 +16,9 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 
 ## Requirements
 
-- DeepSeek Harness `0.2.3-alpha.4`.
-- `@deepseek-ai/dsh-im` `0.2.3-alpha.4`.
-- An adapter implementing Satori buttons:
-  - QQ: `@deepseek-ai/cordis-plugin-im-adapter-qq` `4.0.1-alpha.3` (markdown + keyboard);
-  - Lark: `@deepseek-ai/cordis-plugin-im-adapter-lark` `4.0.1-alpha.3` (interactive card).
-- A QQ application with markdown and custom-keyboard permissions.
-- The target profile already mounts the IM host; this plugin does not install or configure it.
+- DeepSeek Harness `^0.2.3-alpha.4 || ^0.3.0-rc.1` with the approval policy set to `ask`. The `never` policy rejects requests before they reach the bridge.
+- The matching version of `@deepseek-ai/dsh-im` and a Satori adapter with button support. On DSH `0.3.0-rc.1`, `@deepseek-ai/dsh-im-bundle@0.3.0-rc.1` includes the IM host, both connectors and the QQ and Lark adapters (`~4.0.1`). This plugin does not install or configure them.
+- For QQ, an application with markdown and custom-keyboard permissions.
 
 ## Install
 
@@ -95,14 +91,7 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 
 ## QQ official bot setup
 
-1. Enable the QQ bot's `markdown` and `keyboard` options. The Bots page does not expose platform options (it edits name, access and the answering agent only), so use `ctx.imConnector.update(id, { options: { ...bot.options, markdown: true, keyboard: true } })` from a host plugin, or edit the bot's `options` in the `im_connector` storage record while DSH is stopped and restart. Both options are required: keyboards only work in markdown mode. Do not put them under the `im-connector-qq` plugin row: that plugin has no configuration and ignores it.
-
-   One-off storage update (back up the file; stop DSH first, restart after):
-
-   ```sh
-   f=$(grep -R -l '"markdown"' ~/.dsh/storages/im_connector | head -1)
-   jq '.options.markdown = true | .options.keyboard = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-   ```
+1. Enable `markdown` and `keyboard` on the QQ bot, not on the `im-connector-qq` plugin row. The Bots page does not expose these options. From a host plugin, use `await ctx.imConnector.update(bot.id, { options: { ...bot.options, markdown: true, keyboard: true } })` for the intended bot. Both options are required: keyboards only work in markdown mode.
 2. Grant the QQ application both markdown and custom-keyboard (button) permissions.
 3. Keep button labels at or below 10 characters; the defaults fit.
 4. Keyboards are limited to 5 rows × 5 columns; disabled or overflowing buttons fall back to text.
@@ -122,7 +111,7 @@ The bundle has no runtime dependencies and does not modify DSH core or `Approval
 - No in-place card update: `dsh-im` exposes no generic edit/delete, and QQ has no message edit.
 - Pending approvals are process-local; a DSH restart loses them, and old card clicks decide nothing.
 - `callId` is optional; without it (or when history no longer contains the call), the card shows “arguments unavailable” and approval still works.
-- `dsh-im` lives under `packages/experimental/im`; its API may change. This package pins `engines.dsh` to alpha.4.
+- `dsh-im` is experimental. Keep the IM bundle version aligned with DSH when upgrading.
 - Automated tests use a fake IM host and do not cover real QQ/Lark rendering, permissions, passive windows, or quotas; those require a live sandbox bot.
 
 ## Verification
@@ -134,7 +123,7 @@ npm run check
 
 Live verification (use a disposable profile and a QQ sandbox bot; do not modify the main profile):
 
-1. Install `@deepseek-ai/dsh-im-bundle@0.2.3-alpha.4` and `@deepseek-ai/dsh-im-connector-qq@0.2.3-alpha.4`.
+1. Install the matching IM bundle (for example, `@deepseek-ai/dsh-im-bundle@0.3.0-rc.1` on DSH `0.3.0-rc.1`) and this plugin. The bundle already mounts the QQ connector.
 2. Bind a QQ bot and set `markdown: true`, `keyboard: true`.
 3. Trigger a sandbox approval; confirm the C2C card shows tool, reason, argument code block, and both buttons.
 4. Allow once: the tool continues; `approval/asked` + `approval/decided` record `allowed-once`.

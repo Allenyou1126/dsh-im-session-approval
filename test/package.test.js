@@ -14,7 +14,7 @@ test('the manifest identifies a private DSH bundle with the expected engines', (
   assert.equal(manifest.type, 'module')
   assert.equal(manifest.main, 'index.js')
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
-  assert.equal(manifest.engines.dsh, '^0.2.3-alpha.4')
+  assert.equal(manifest.engines.dsh, '^0.2.3-alpha.4 || ^0.3.0-rc.1')
   assert.equal(manifest.engines.node, '>=24.22.3')
   assert.deepEqual(manifest.dependencies ?? {}, {})
 })
